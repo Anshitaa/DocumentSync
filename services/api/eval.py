@@ -419,7 +419,7 @@ def main() -> None:
     print("  Docu-Sync Evaluation Suite")
     print("─" * 68)
     print(f"  Demo images : {DEMO_DIR}")
-    print(f"  Model       : gemini-1.5-flash-latest + text-embedding-004")
+    print(f"  Model       : {os.getenv('GEMINI_MODEL', 'gemini-3.5-flash-lite')} + {os.getenv('GEMINI_EMBED_MODEL', 'gemini-embedding-001')}")
 
     test_cases = build_test_cases()
     if args.test:

@@ -15,6 +15,7 @@ from diff import compute_ssim_and_mask, summarize_change
 from llm_client import analyze_visual_changes, generate_documentation
 from updater import load_github, replace_image_and_update_markdown
 from github import Github
+from demo import DEMO_MODE, check_quota, client_ip, preview_pr, sample_readme
 
 # Load environment variables
 load_dotenv()
@@ -28,13 +29,13 @@ logging.basicConfig(
 logger = logging.getLogger("docu-sync")
 
 app = Flask(__name__)
-app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16MB max
+app.config['MAX_CONTENT_LENGTH'] = (5 if DEMO_MODE else 16) * 1024 * 1024
 
 
 @app.route('/', methods=['GET'])
 def index():
     """Serve the web UI for testing."""
-    return render_template('index.html')
+    return render_template('index.html', demo=DEMO_MODE)
 
 
 @app.route('/health', methods=['GET'])
@@ -61,6 +62,11 @@ def detect_change():
         if 'old_image' not in request.files or 'new_image' not in request.files:
             logger.warning("detect-change called with missing image files")
             return jsonify({"error": "Both old_image and new_image files are required"}), 400
+
+        if DEMO_MODE:
+            limited = check_quota(client_ip(request))
+            if limited:
+                return jsonify({"error": limited}), 429
 
         old = request.files['old_image'].read()
         new = request.files['new_image'].read()
@@ -120,6 +126,13 @@ def generate_update():
 
         summary = data['change_summary']
         readme = data.get('current_readme', '')
+        if DEMO_MODE:
+            limited = check_quota(client_ip(request))
+            if limited:
+                return jsonify({"error": limited}), 429
+            # Give RAG a real document to retrieve from when the visitor supplies none
+            if not (readme or "").strip():
+                readme = sample_readme()
         logger.info("Generating structured documentation via Gemini AI")
 
         # Returns documentation + confidence score + reasoning
@@ -176,6 +189,9 @@ def create_pr():
         branch = data.get("branch", f"docu-sync/auto-{int(time.time())}")
         logger.info("Creating GitHub PR on branch: %s", branch)
         new_text = data["new_text"]
+        if DEMO_MODE:
+            return jsonify(preview_pr(new_text, branch, data.get("current_readme"))), 200
+
         new_image_b64 = data.get("new_image_b64")
         image_path = data.get("image_path", "docs/screenshot.png")
         readme_path = data.get("readme_path", "README.md")
@@ -251,7 +267,8 @@ def create_pr():
 @app.errorhandler(413)
 def request_entity_too_large(error):
     """Handle file too large errors."""
-    return jsonify({"error": "File too large. Maximum size is 16MB"}), 413
+    limit = "5MB" if DEMO_MODE else "16MB"
+    return jsonify({"error": f"File too large. Maximum size is {limit}"}), 413
 
 
 if __name__ == "__main__":

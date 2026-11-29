@@ -51,7 +51,7 @@ Upload a before and after screenshot. Docu-Sync runs a four-stage pipeline:
         │  └──────────────────┘  │
         │  ┌──────────────────┐  │
         │  │  Embed + Retrieve│──┼──▶ top-3 relevant sections
-        │  │ (text-embed-004) │  │    (by cosine similarity)
+        │  │ (gemini-embed)   │  │    (by cosine similarity)
         │  └──────────────────┘  │
         └────────────────────────┘
                      │ relevant_context
@@ -59,7 +59,7 @@ Upload a before and after screenshot. Docu-Sync runs a four-stage pipeline:
         ┌────────────────────────┐
         │   Stage 3: Doc Gen     │
         │  ┌──────────────────┐  │
-        │  │ Gemini 1.5 Flash │──┼──▶ documentation, confidence (0–1),
+        │  │ Gemini Flash-Lite│──┼──▶ documentation, confidence (0–1),
         │  │  (Structured)    │  │    reasoning
         │  └──────────────────┘  │
         └────────────────────────┘
@@ -92,9 +92,9 @@ Upload a before and after screenshot. Docu-Sync runs a four-stage pipeline:
 |---|---|
 | Backend | Python 3.11, Flask |
 | Change Detection | OpenCV, scikit-image (SSIM) |
-| Vision AI | Google Gemini 1.5 Flash (multimodal) |
-| Embeddings | Google text-embedding-004 |
-| Documentation AI | Google Gemini 1.5 Flash (structured JSON output) |
+| Vision AI | Google Gemini 3.5 Flash-Lite (multimodal; `GEMINI_MODEL` to change) |
+| Embeddings | Google gemini-embedding-001 (`GEMINI_EMBED_MODEL` to change) |
+| Documentation AI | Google Gemini 3.5 Flash-Lite (structured JSON output) |
 | Version Control | PyGithub |
 | Deployment | Gunicorn, Docker, docker-compose |
 
@@ -114,7 +114,7 @@ Gemini Vision fills that gap by understanding the screenshots as a UI analyst wo
 
 The naive approach (`readme[:500]`) always feeds the same boilerplate intro text regardless of what changed. If a navigation bar was updated, you want the model to see the *UI Components* or *Navigation* section of your README — not the project description.
 
-RAG solves this: it chunks the README by markdown header, embeds each chunk using `text-embedding-004`, and retrieves the top-3 most semantically relevant sections using cosine similarity. The model then generates documentation grounded in the *right* context.
+RAG solves this: it chunks the README by markdown header, embeds each chunk using `gemini-embedding-001`, and retrieves the top-3 most semantically relevant sections using cosine similarity. The model then generates documentation grounded in the *right* context.
 
 **Tradeoff:** RAG requires two additional embedding API calls per generation request. For very short READMEs (<300 chars), it falls back to direct inclusion automatically.
 

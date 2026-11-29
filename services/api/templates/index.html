@@ -367,6 +367,15 @@
             margin-bottom: 8px;
         }
 
+        .demo-banner { margin: 0 auto 24px; padding: 12px 16px; border-radius: 10px; background: #fff7ed;
+            border: 1px solid #fed7aa; color: #7c2d12; font-size: 14px; line-height: 1.55; }
+        .demo-banner a { color: #9a3412; font-weight: 600; }
+        .sample-btn { margin-bottom: 16px; background: transparent; border: 1px dashed #94a3b8; color: #334155;
+            padding: 8px 14px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+        .sample-btn:hover { border-color: #6366f1; color: #4338ca; }
+        .diff-view { background: #0f172a; color: #e2e8f0; padding: 14px; border-radius: 8px; overflow-x: auto;
+            font-size: 12.5px; line-height: 1.5; white-space: pre; }
+        .diff-view .add { color: #86efac; } .diff-view .del { color: #fca5a5; } .diff-view .hunk { color: #93c5fd; }
         .result pre {
             background: #1E293B;
             color: #E2E8F0;
@@ -657,6 +666,16 @@
             </div>
         </div>
 
+        {% if demo %}
+        <div class="demo-banner">
+            Public demo. The pixel diff, Gemini Vision, RAG retrieval and doc writer run live; the pull request step shows the
+            README change it would commit instead of opening a real PR. Each visitor gets a few runs per hour.
+            No screenshots handy? Click <strong>Use sample screenshots</strong> in the One Click card.
+            <a href="https://github.com/Anshitaa/DocumentSync" target="_blank" rel="noopener">Source on GitHub</a> ·
+            <a href="https://anshitabhardwaj.vercel.app/systems">Back to portfolio</a>
+        </div>
+        {% endif %}
+
         <!-- Cards Grid -->
         <div class="cards-grid">
             <!-- Card 1: Detect Changes -->
@@ -731,7 +750,7 @@
                     <div class="card-icon">🔄</div>
                     <h2 class="card-title">GitHub Integration</h2>
                 </div>
-                <p class="card-description">Automatically create a Pull Request with updated documentation on GitHub.
+                <p class="card-description">{% if demo %}Preview the README change Docu-Sync would open as a Pull Request on GitHub.{% else %}Automatically create a Pull Request with updated documentation on GitHub.{% endif %}
                 </p>
 
                 <form id="prForm">
@@ -747,7 +766,7 @@
                     </div>
 
                     <button type="submit" class="btn btn-primary">
-                        Create Pull Request
+                        {% if demo %}Preview Pull Request{% else %}Create Pull Request{% endif %}
                     </button>
                 </form>
 
@@ -764,6 +783,7 @@
             <p class="card-description">Upload two screenshots and run the entire workflow automatically: detect changes → generate documentation → create GitHub PR.</p>
 
             <form id="pipelineForm">
+                {% if demo %}<button type="button" class="sample-btn" id="useSamples">Use sample screenshots (TaskFlow dashboard, before and after)</button>{% endif %}
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px;">
                     <div class="form-group" style="margin-bottom: 0;">
                         <label>Before Screenshot</label>
@@ -810,6 +830,16 @@
     </div>
 
     <script>
+        const DEMO = {{ 'true' if demo else 'false' }};
+        function escapeHtml(t) {
+            return String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        }
+        function renderDiff(diff) {
+            return '<div class="diff-view">' + escapeHtml(diff).split('\n').map(l =>
+                l.startsWith('+') && !l.startsWith('+++') ? `<span class="add">${l}</span>` :
+                l.startsWith('-') && !l.startsWith('---') ? `<span class="del">${l}</span>` :
+                l.startsWith('@@') ? `<span class="hunk">${l}</span>` : l).join('\n') + '</div>';
+        }
         // File upload preview handlers
         function setupFileInput(inputId, btnId, previewId) {
             const input = document.getElementById(inputId);
@@ -1006,7 +1036,15 @@
 
                 const result = await response.json();
 
-                if (response.ok) {
+                if (response.ok && result.preview) {
+                    resultDiv.className = 'result success show';
+                    resultDiv.innerHTML = `
+                        <h4>✓ Pull request preview</h4>
+                        <p style="margin-bottom:8px;">${escapeHtml(result.note)}</p>
+                        <p style="margin-bottom:8px;"><strong>Branch:</strong> ${escapeHtml(result.branch)}</p>
+                        ${renderDiff(result.diff)}
+                    `;
+                } else if (response.ok) {
                     resultDiv.className = 'result success show';
                     resultDiv.innerHTML = `
                         <h4>✓ Pull Request Created</h4>
@@ -1028,7 +1066,7 @@
             } finally {
                 btn.disabled = false;
                 btn.classList.remove('btn-loading');
-                btn.textContent = 'Create Pull Request';
+                btn.textContent = DEMO ? 'Preview Pull Request' : 'Create Pull Request';
             }
         });
         // ── Full Pipeline ─────────────────────────────────────────────────
@@ -1058,7 +1096,7 @@
             // Reset steps
             setStep('step1', 'active', 'Step 1: Detecting changes…');
             setStep('step2', 'pending', 'Step 2: Generating documentation…');
-            setStep('step3', 'pending', 'Step 3: Creating GitHub PR…');
+            setStep('step3', 'pending', DEMO ? 'Step 3: Previewing pull request…' : 'Step 3: Creating GitHub PR…');
             document.getElementById('step2').style.opacity = '0.4';
             document.getElementById('step3').style.opacity = '0.4';
 
@@ -1089,7 +1127,7 @@
                 setStep('step2', 'done', `Step 2 ✓ — Documentation generated (${confPctPipe}% confidence)`);
 
                 // ── Step 3: Create PR ──────────────────────────────────────
-                setStep('step3', 'active', 'Step 3: Creating GitHub PR…');
+                setStep('step3', 'active', DEMO ? 'Step 3: Previewing pull request…' : 'Step 3: Creating GitHub PR…');
 
                 const branch = document.querySelector('#pipelineForm [name="pipe_branch"]').value || undefined;
                 const prResp = await fetch('/create-pr', {
@@ -1100,7 +1138,7 @@
                 const prData = await prResp.json();
                 if (!prResp.ok) throw new Error('Step 3 failed: ' + (prData.error || 'Unknown error'));
 
-                setStep('step3', 'done', `Step 3 ✓ — PR #${prData.pr_number} created`);
+                setStep('step3', 'done', prData.preview ? 'Step 3 ✓ — Pull request previewed (demo)' : `Step 3 ✓ — PR #${prData.pr_number} created`);
 
                 // ── Final result ───────────────────────────────────────────
                 const sevClass = {minor:'badge-minor', moderate:'badge-moderate', significant:'badge-significant'}[detectData.severity] || 'badge-moderate';
@@ -1118,7 +1156,9 @@
                         <div class="confidence-label"><span>Model confidence</span><span>${pipeConf}%</span></div>
                         <div class="confidence-bar-bg"><div class="confidence-bar-fill ${pipeConfClass}" style="width:${pipeConf}%"></div></div>
                     </div>
-                    <a href="${prData.pr_url}" target="_blank" class="result-link">View PR #${prData.pr_number} on GitHub →</a>
+                    ${prData.preview
+                        ? `<p style="margin-bottom:8px;"><strong>Pull request preview</strong> (${escapeHtml(prData.note)})</p>${renderDiff(prData.diff)}`
+                        : `<a href="${prData.pr_url}" target="_blank" class="result-link">View PR #${prData.pr_number} on GitHub →</a>`}
                 `;
 
             } catch (err) {
@@ -1136,6 +1176,22 @@
                 btn.textContent = '⚡ Run Full Pipeline';
             }
         });
+        if (DEMO) {
+            document.getElementById('useSamples').addEventListener('click', async (ev) => {
+                const b = ev.currentTarget; b.disabled = true; b.textContent = 'Loading samples…';
+                const load = async (url, inputId, name) => {
+                    const blob = await (await fetch(url)).blob();
+                    const dt = new DataTransfer();
+                    dt.items.add(new File([blob], name, { type: 'image/png' }));
+                    const input = document.getElementById(inputId);
+                    input.files = dt.files;
+                    input.dispatchEvent(new Event('change'));
+                };
+                await load('/static/samples/before.png', 'pipe_old_image', 'taskflow_before.png');
+                await load('/static/samples/after.png', 'pipe_new_image', 'taskflow_after.png');
+                b.textContent = 'Samples loaded. Now click Run Full Pipeline'; b.disabled = false;
+            });
+        }
     </script>
 </body>
 

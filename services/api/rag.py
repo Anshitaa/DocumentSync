@@ -3,7 +3,7 @@ RAG (Retrieval-Augmented Generation) pipeline for Docu-Sync.
 
 Instead of blindly taking the first N characters of a README, this module:
   1. Chunks the README into meaningful sections (by markdown headers / paragraphs)
-  2. Embeds each chunk using Gemini text-embedding-004
+  2. Embeds each chunk with a Gemini embedding model (GEMINI_EMBED_MODEL)
   3. Embeds the change summary (the query)
   4. Retrieves the top-k most semantically relevant chunks via cosine similarity
   5. Returns those chunks as focused context for the documentation generator
@@ -20,13 +20,25 @@ accurate and context-aware documentation updates.
 
 import re
 import logging
+import os
 import numpy as np
-import google.generativeai as genai
+from google import genai
+from google.genai import types
 
 logger = logging.getLogger("docu-sync.rag")
 
-# Gemini's best embedding model (free tier, 768-dim)
-EMBEDDING_MODEL = "models/text-embedding-004"
+# Text embedding model (text-embedding-004 was shut down in January 2026)
+EMBEDDING_MODEL = os.getenv("GEMINI_EMBED_MODEL", "gemini-embedding-001")
+EMBEDDING_DIM = 768
+
+_client = None
+
+
+def _get_client() -> "genai.Client":
+    global _client
+    if _client is None:
+        _client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+    return _client
 
 # ── Chunking ───────────────────────────────────────────────────────────────────
 
@@ -85,7 +97,7 @@ def chunk_markdown(text: str, max_chunk_chars: int = 500) -> list[dict]:
 
 def _embed_batch(texts: list[str], task_type: str) -> np.ndarray:
     """
-    Embed a list of texts using Gemini text-embedding-004.
+    Embed a list of texts with the configured Gemini embedding model.
 
     Args:
         texts: list of strings to embed
@@ -94,17 +106,15 @@ def _embed_batch(texts: list[str], task_type: str) -> np.ndarray:
     Returns:
         numpy array of shape (len(texts), 768)
     """
-    result = genai.embed_content(
+    result = _get_client().models.embed_content(
         model=EMBEDDING_MODEL,
-        content=texts,
-        task_type=task_type,
+        contents=texts,
+        config=types.EmbedContentConfig(
+            task_type=task_type.upper(),
+            output_dimensionality=EMBEDDING_DIM,
+        ),
     )
-    # result['embedding'] is a list of lists when content is a list
-    embeddings = result.get('embedding', [])
-    if embeddings and not isinstance(embeddings[0], list):
-        # Single embedding returned — wrap it
-        embeddings = [embeddings]
-    return np.array(embeddings, dtype=np.float32)
+    return np.array([e.values for e in result.embeddings], dtype=np.float32)
 
 
 def _cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:

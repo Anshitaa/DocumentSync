@@ -35,7 +35,8 @@ def replace_between_markers(content, new_text, start_marker="<!-- DOCU_SYNC_STAR
     
     # Replace content between markers, preserving the markers themselves
     replacement = f"{start_marker}\n{new_text}\n{end_marker}"
-    updated_content = re.sub(pattern, replacement, content, flags=re.DOTALL)
+    # Callable replacement so backslashes in generated text are not read as group refs
+    updated_content = re.sub(pattern, lambda _m: replacement, content, flags=re.DOTALL)
     
     return updated_content
 

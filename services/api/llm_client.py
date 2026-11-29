@@ -1,6 +1,7 @@
 """
 Google Gemini LLM + Vision client for documentation generation and UI change analysis.
-Uses the google.generativeai package with multimodal support.
+Uses the google-genai SDK with multimodal support. Model IDs are configurable:
+GEMINI_MODEL (default gemini-3.5-flash-lite) for text and vision.
 """
 
 import os
@@ -8,7 +9,8 @@ import io
 import json
 import logging
 import PIL.Image
-import google.generativeai as genai
+from google import genai
+from google.genai import types
 from dotenv import load_dotenv
 from rag import build_rag_context
 
@@ -28,34 +30,33 @@ class GeminiClient:
         if not self.api_key:
             raise ValueError("GEMINI_API_KEY environment variable is required")
 
-        # Configure Gemini
-        genai.configure(api_key=self.api_key)
-
-        # Single model instance used for both text and vision tasks
-        self.model = genai.GenerativeModel('gemini-1.5-flash-latest')
+        self.client = genai.Client(api_key=self.api_key)
+        # Single model used for both text and vision tasks
+        self.model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
     # ── Internal helper ────────────────────────────────────────────────────────
 
-    def _generate(self, parts: list, max_tokens: int = 500) -> str:
-        """Send a list of content parts (text and/or images) to Gemini."""
-        generation_config = genai.types.GenerationConfig(
-            max_output_tokens=max_tokens,
-            temperature=0.7,
-            top_p=0.9,
+    def _generate(self, parts: list, max_tokens: int = 500, json_output: bool = False) -> str:
+        """Send a list of content parts (text and/or image Parts) to Gemini."""
+        config = types.GenerateContentConfig(
+            # Headroom for the model's internal reasoning tokens on Gemini 3.x
+            max_output_tokens=max(max_tokens, 2048),
+            response_mime_type="application/json" if json_output else None,
         )
-        response = self.model.generate_content(
-            parts,
-            generation_config=generation_config,
+        response = self.client.models.generate_content(
+            model=self.model,
+            contents=parts,
+            config=config,
         )
-        try:
-            if hasattr(response, 'text') and response.text:
-                return response.text.strip()
-        except ValueError:
-            if response.candidates and response.candidates[0].content.parts:
-                texts = [p.text for p in response.candidates[0].content.parts if hasattr(p, 'text')]
-                if texts:
-                    return ' '.join(texts).strip()
-        return ""
+        return (response.text or "").strip()
+
+    @staticmethod
+    def _image_part(data: bytes) -> "types.Part":
+        """Wrap raw image bytes as a Gemini Part with the right MIME type."""
+        fmt = (PIL.Image.open(io.BytesIO(data)).format or "PNG").lower()
+        mime = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+                "webp": "image/webp", "gif": "image/gif"}.get(fmt, "image/png")
+        return types.Part.from_bytes(data=data, mime_type=mime)
 
     @staticmethod
     def _parse_json_response(raw: str) -> dict:
@@ -97,8 +98,8 @@ class GeminiClient:
                                                   component_removed | mixed
                 - severity: str                 — minor | moderate | significant
         """
-        old_img = PIL.Image.open(io.BytesIO(old_bytes))
-        new_img = PIL.Image.open(io.BytesIO(new_bytes))
+        old_img = self._image_part(old_bytes)
+        new_img = self._image_part(new_bytes)
 
         prompt = (
             "You are a senior UI/UX analyst reviewing a product update.\n\n"
@@ -116,7 +117,7 @@ class GeminiClient:
         )
 
         logger.info("Sending image pair to Gemini Vision for semantic analysis")
-        raw = self._generate([prompt, old_img, new_img], max_tokens=600)
+        raw = self._generate([prompt, old_img, new_img], max_tokens=600, json_output=True)
 
         try:
             result = self._parse_json_response(raw)
@@ -191,7 +192,7 @@ class GeminiClient:
             "(RAG: %d chunks retrieved, confidence + reasoning enabled)",
             rag["chunks_retrieved"],
         )
-        raw = self._generate([prompt], max_tokens=700)
+        raw = self._generate([prompt], max_tokens=700, json_output=True)
 
         try:
             result = self._parse_json_response(raw)
